@@ -7,7 +7,10 @@ let package = Package(
     products: [.executable(name: "RokuRemote", targets: ["RokuRemote"])],
     targets: [
         .target(name: "RokuKit"),
-        .executableTarget(name: "RokuRemote", dependencies: ["RokuKit"]),
+        .target(name: "RokuRemoteUI", dependencies: ["RokuKit"]),
+        .executableTarget(name: "RokuRemote", dependencies: ["RokuKit", "RokuRemoteUI"]),
+        // Renders every screen to PNG offscreen (no window server needed), for design review without a Mac desktop.
+        .executableTarget(name: "RokuRemoteSnapshots", dependencies: ["RokuKit", "RokuRemoteUI"]),
         .testTarget(name: "RokuKitTests", dependencies: ["RokuKit"]),
     ]
 )

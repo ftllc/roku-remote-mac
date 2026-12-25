@@ -1,27 +1,35 @@
 import SwiftUI
 import RokuKit
 
-struct ContentView: View {
+public struct ContentView: View {
     @EnvironmentObject var model: RemoteModel
+    public init() {}
 
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 18) {
-                DeviceBar()
-                if model.forbidden { ForbiddenHint() }
-                if let s = model.status { StatusLine(text: s) }
-                if model.devices.isEmpty {
-                    EmptyState()
-                } else {
-                    RemotePad()
-                    TypeModeBar()
-                    if !model.apps.isEmpty { ChannelGrid() }
-                    ShortcutHints()
-                }
+    public var body: some View {
+        ScrollView { RemoteScreen().padding(20) }
+            .sheet(isPresented: $model.showAddByIP) { AddByIPSheet().environmentObject(model) }
+    }
+}
+
+/// The whole remote, without the scroll view (the snapshot tool renders this directly).
+public struct RemoteScreen: View {
+    @EnvironmentObject var model: RemoteModel
+    public init() {}
+
+    public var body: some View {
+        VStack(spacing: 18) {
+            DeviceBar()
+            if model.forbidden { ForbiddenHint() }
+            if let s = model.status { StatusLine(text: s) }
+            if model.devices.isEmpty {
+                EmptyState()
+            } else {
+                RemotePad()
+                TypeModeBar()
+                if !model.apps.isEmpty { ChannelGrid() }
+                ShortcutHints()
             }
-            .padding(20)
         }
-        .sheet(isPresented: $model.showAddByIP) { AddByIPSheet().environmentObject(model) }
     }
 }
 

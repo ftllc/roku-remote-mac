@@ -175,10 +175,11 @@ struct ShortcutHints: View {
 }
 
 /// The compact remote in the menu bar.
-struct MenuBarRemote: View {
+public struct MenuBarRemote: View {
     @EnvironmentObject var model: RemoteModel
+    public init() {}
 
-    var body: some View {
+    public var body: some View {
         VStack(spacing: 10) {
             Text(model.selected?.name ?? "No TV selected").font(.headline)
             DPad()

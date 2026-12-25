@@ -1,5 +1,6 @@
 import SwiftUI
 import RokuKit
+import RokuRemoteUI
 
 @main
 struct RokuRemoteApp: App {

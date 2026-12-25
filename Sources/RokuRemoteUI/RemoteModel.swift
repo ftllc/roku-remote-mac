@@ -2,18 +2,20 @@ import AppKit
 import SwiftUI
 import RokuKit
 
-struct RokuDevice: Identifiable, Hashable {
-    var id: String { base.absoluteString }
-    let base: URL
-    var name: String
-    var model: String
-    var isTV: Bool
+public struct RokuDevice: Identifiable, Hashable {
+    public var id: String { base.absoluteString }
+    public let base: URL
+    public var name: String
+    public var model: String
+    public var isTV: Bool
+    public init(base: URL, name: String, model: String, isTV: Bool) { self.base = base; self.name = name; self.model = model; self.isTV = isTV }
 }
 
 @MainActor
-final class RemoteModel: ObservableObject {
-    @Published var devices: [RokuDevice] = []
-    @Published var selectedID: String? {
+public final class RemoteModel: ObservableObject {
+    public init() {}
+    @Published public var devices: [RokuDevice] = []
+    @Published public var selectedID: String? {
         didSet {
             guard selectedID != oldValue else { return }
             UserDefaults.standard.set(selectedID, forKey: Self.lastKey)
@@ -22,12 +24,12 @@ final class RemoteModel: ObservableObject {
             loadApps()
         }
     }
-    @Published var searching = false
-    @Published var status: String?
-    @Published var forbidden = false
-    @Published var typeMode = false
-    @Published var apps: [RokuApp] = []
-    @Published var showAddByIP = false
+    @Published public var searching = false
+    @Published public var status: String?
+    @Published public var forbidden = false
+    @Published public var typeMode = false
+    @Published public var apps: [RokuApp] = []
+    @Published public var showAddByIP = false
 
     private static let lastKey = "lastDevice"
     private static let savedKey = "savedDevices"
@@ -40,7 +42,7 @@ final class RemoteModel: ObservableObject {
 
     // MARK: - Lifecycle
 
-    func start() {
+    public func start() {
         guard !started else { return }
         started = true
         let saved = UserDefaults.standard.stringArray(forKey: Self.savedKey) ?? []
@@ -55,7 +57,7 @@ final class RemoteModel: ObservableObject {
 
     // MARK: - Devices
 
-    func discover() {
+    public func discover() {
         guard !searching else { return }
         searching = true
         status = nil
