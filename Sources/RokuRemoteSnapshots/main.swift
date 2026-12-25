@@ -54,5 +54,14 @@ MainActor.assumeIsolated {
         render(RemoteScreen().environmentObject(model(devices: false, searching: true)), width: 400, scheme: scheme, name: "searching", dir: dir)
         render(RemoteScreen().environmentObject(model(devices: false, status: "No Roku TVs found. Make sure the Mac and the TV are on the same network, or add the TV by its IP address.")), width: 400, scheme: scheme, name: "none-found", dir: dir)
         render(MenuBarRemote().environmentObject(model()), width: 300, scheme: scheme, name: "menubar", dir: dir)
+        let r = model(); r.devices = r.devices.map { var d = $0; d.isTV = false; return d }   // no Input menu (an AppKit control) in the README shot
+        render(ReadmeRemote().environmentObject(r), width: 400, scheme: scheme, name: "readme-remote", dir: dir)
+        let t = model(typing: true); t.devices = t.devices.map { var d = $0; d.isTV = false; return d }
+        render(TypeModeBar_Readme(model: t), width: 400, scheme: scheme, name: "readme-typing", dir: dir)
     }
+}
+
+struct TypeModeBar_Readme: View {
+    let model: RemoteModel
+    var body: some View { ReadmeRemote().environmentObject(model) }
 }

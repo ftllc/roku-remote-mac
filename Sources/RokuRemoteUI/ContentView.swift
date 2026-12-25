@@ -38,6 +38,12 @@ public struct RemoteScreen: View {
 
 // MARK: - Device picker
 
+public struct ReadmeRemote: View {
+    @EnvironmentObject var model: RemoteModel
+    public init() {}
+    public var body: some View { VStack(spacing: 18) { RemotePad(); TypeModeBar(); ShortcutHints() } }
+}
+
 struct DeviceBar: View {
     @EnvironmentObject var model: RemoteModel
 
@@ -76,7 +82,7 @@ struct DeviceBar: View {
     }
 }
 
-/// First run: the one TV setting Roku Remote needs (operator 12/25: it's required, not optional).
+/// First run: the one TV setting Roku Remote needs (it is required, not optional).
 struct SetupCard: View {
     @Binding var done: Bool
     var body: some View {
