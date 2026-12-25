@@ -72,11 +72,14 @@ public struct RokuClient: Sendable {
         func emit(_ x: Exchange) { lock.lock(); let f = fns; lock.unlock(); f.forEach { $0(x) } }
     }
 
+    /// Seconds to wait before each PowerOn try. They sum to 10: the network stack wakes before ECP answers.
+    public static let powerOnRetryDelays: [TimeInterval] = [0, 2, 2, 3, 3]
+
     @discardableResult
-    func run(_ method: String, _ url: URL) async throws -> Data {
+    func run(_ method: String, _ url: URL, timeout: TimeInterval = 4) async throws -> Data {
         let line = "\(method) \(url.absoluteString)"
         do {
-            let r = try await ECPHTTP.send(method: method, url: url)
+            let r = try await ECPHTTP.send(method: method, url: url, timeout: timeout)
             let body = String(data: r.body.prefix(300), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if r.status == 403 { Self.observers.emit(Exchange(request: line, result: r.statusLine + (body.isEmpty ? "" : " · " + body), ok: false)); throw RokuError.forbidden(body: body) }
             guard (200..<300).contains(r.status) else {
@@ -95,8 +98,49 @@ public struct RokuClient: Sendable {
         }
     }
 
-    public func press(_ key: ECPKey) async throws {
-        try await run("POST", ECP.keypressURL(base: base, key: key))
+    public func press(_ key: ECPKey, timeout: TimeInterval = 4) async throws {
+        try await run("POST", ECP.keypressURL(base: base, key: key), timeout: timeout)
+    }
+
+    /// Power button. Looks at the TV *before* any wake packet: WoL can turn the screen on, and that must not be read as "already on, so power off".
+    /// Reachable and on (or no power-mode, which is what this button used to assume) → PowerOff.
+    /// Asleep, or ECP up but the screen off: WoL to both MACs, then PowerOn. Power and PowerOff are ignored while it is asleep.
+    /// PowerOn is retried for about 10 seconds — the network stack answers before ECP does.
+    public func togglePower(macs: [String]) async throws {
+        if let info = try? await deviceInfo(timeout: 1.5) {
+            if info.isPoweredOn || info.powerMode == nil {
+                try await press(.powerOff)
+                return
+            }
+            await WakeOnLAN.send(macs)
+            do {
+                try await press(.powerOn, timeout: 2)
+                return
+            } catch let e as RokuError {
+                if case .network = e { /* ECP dropped mid-wake; the retry loop below covers it */ }
+                else { throw e }
+            }
+        }
+        try await retryPowerOn(macs: macs)
+    }
+
+    /// WoL to every MAC, then PowerOn until the TV answers or ~10 s passes. HTTP errors (the TV is awake) are not retried.
+    public func retryPowerOn(macs: [String]) async throws {
+        var last: Error?
+        for (i, delay) in Self.powerOnRetryDelays.enumerated() {
+            if delay > 0 { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+            if i == 0 || i == 2 { await WakeOnLAN.send(macs) }
+            do {
+                try await press(.powerOn, timeout: 2)
+                return
+            } catch let e as RokuError {
+                if case .network = e { last = e; continue }
+                throw e
+            } catch {
+                last = error
+            }
+        }
+        throw last ?? RokuError.network(code: "timeout", message: "PowerOn got no answer")
     }
 
     public func type(_ ch: Character) async throws {
@@ -115,8 +159,8 @@ public struct RokuClient: Sendable {
         try await run("POST", ECP.launchURL(base: base, appID: appID))
     }
 
-    public func deviceInfo() async throws -> DeviceInfo {
-        let d = try await run("GET", ECP.deviceInfoURL(base: base))
+    public func deviceInfo(timeout: TimeInterval = 4) async throws -> DeviceInfo {
+        let d = try await run("GET", ECP.deviceInfoURL(base: base), timeout: timeout)
         guard let info = DeviceInfo.parse(d) else { throw RokuError.http(status: 200, body: "device-info wasn't readable XML") }
         return info
     }

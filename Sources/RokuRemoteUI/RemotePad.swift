@@ -22,6 +22,24 @@ struct KeyButton: View {
     }
 }
 
+/// Power wakes a sleeping TV (WoL + PowerOn). It is not a raw PowerOff: that key is ignored while the TV is asleep.
+struct PowerButton: View {
+    @EnvironmentObject var model: RemoteModel
+    var size: CGFloat = 48
+
+    var body: some View {
+        Button { model.power() } label: {
+            Image(systemName: "power")
+                .font(.system(size: size * 0.38, weight: .medium))
+                .frame(width: size, height: size)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(RemoteButtonStyle())
+        .help("Power")
+        .accessibilityLabel("Power")
+    }
+}
+
 struct RemoteButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -42,7 +60,7 @@ struct RemotePad: View {
     var body: some View {
         VStack(spacing: 14) {
             HStack(spacing: 12) {
-                KeyButton(key: .powerOff, symbol: "power")
+                PowerButton()
                 Spacer()
                 KeyButton(key: .back, symbol: "arrow.uturn.backward", shortcut: "Esc")
                 KeyButton(key: .home, symbol: "house", shortcut: "H")
@@ -68,7 +86,8 @@ struct RemotePad: View {
                             Button(k.label) { model.press(k) }
                         }
                         Divider()
-                        Button(ECPKey.powerOn.label) { model.press(.powerOn) }
+                        Button(ECPKey.powerOn.label) { model.wake() }
+                        Button(ECPKey.powerOff.label) { model.press(.powerOff) }
                     } label: {
                         Label("Input", systemImage: "rectangle.connected.to.line.below")
                     }
@@ -204,6 +223,7 @@ public struct MenuBarRemote: View {
             Text(model.selected?.name ?? "No TV selected").font(.headline)
             DPad()
             HStack(spacing: 8) {
+                PowerButton(size: 40)
                 KeyButton(key: .back, symbol: "arrow.uturn.backward", size: 40)
                 KeyButton(key: .home, symbol: "house", size: 40)
                 KeyButton(key: .play, symbol: "playpause.fill", size: 40)

@@ -8,10 +8,21 @@ public struct DeviceInfo: Equatable, Sendable {
     public var model: String
     public var isTV: Bool
     public var serial: String?
+    /// Normalized "aa:bb:cc:dd:ee:ff", from `<wifi-mac>` / `<ethernet-mac>`. Nil when the tag is missing or not a MAC.
+    public var wifiMAC: String?
+    public var ethernetMAC: String?
+    /// `<power-mode>`: PowerOn, PowerOff, DisplayOff, Headless. Nil when the TV doesn't send it.
+    public var powerMode: String?
 
-    public init(name: String, model: String, isTV: Bool, serial: String? = nil) {
+    public init(name: String, model: String, isTV: Bool, serial: String? = nil, wifiMAC: String? = nil, ethernetMAC: String? = nil, powerMode: String? = nil) {
         self.name = name; self.model = model; self.isTV = isTV; self.serial = serial
+        self.wifiMAC = wifiMAC; self.ethernetMAC = ethernetMAC; self.powerMode = powerMode
     }
+
+    /// True only when the TV says the screen is on. Missing, PowerOff, and DisplayOff are not "on" — those need PowerOn to wake.
+    public var isPoweredOn: Bool { powerMode?.lowercased() == "poweron" }
+
+    public var macs: [String] { WakeOnLAN.uniqueMACs([wifiMAC, ethernetMAC].compactMap { $0 }) }
 
     /// Parses /query/device-info. Prefers the name the user gave the TV, then the friendly name, then the model.
     public static func parse(_ data: Data) -> DeviceInfo? {
@@ -20,7 +31,9 @@ public struct DeviceInfo: Equatable, Sendable {
         let model = f["model-name"] ?? f["friendly-model-name"] ?? "Roku"
         let name = [f["user-device-name"], f["friendly-device-name"], f["default-device-name"]]
             .compactMap { $0 }.first { !$0.isEmpty } ?? model
-        return DeviceInfo(name: name, model: model, isTV: (f["is-tv"] ?? "") == "true", serial: f["serial-number"])
+        return DeviceInfo(name: name, model: model, isTV: (f["is-tv"] ?? "") == "true", serial: f["serial-number"],
+                          wifiMAC: WakeOnLAN.normalize(f["wifi-mac"]), ethernetMAC: WakeOnLAN.normalize(f["ethernet-mac"]),
+                          powerMode: f["power-mode"])
     }
 }
 
