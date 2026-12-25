@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Power wakes a sleeping Roku TV: a Wake-on-LAN magic packet to the Wi-Fi and Ethernet MACs (UDP broadcast, ports 9 and 7), then keypress/PowerOn retried for about 10 seconds. The last IP and both MACs are remembered while the TV is awake, so a TV that doesn't answer discovery can still be woken. The same button still turns the TV off when it is already on; Power on and Power off are also in the Input menu.
+
 ## [0.1.2] · 2026-12-25 · *First Steps* 🧭
 > The one TV setting it needs, said up front.
 

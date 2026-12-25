@@ -8,7 +8,12 @@ public struct RokuDevice: Identifiable, Hashable {
     public var name: String
     public var model: String
     public var isTV: Bool
-    public init(base: URL, name: String, model: String, isTV: Bool) { self.base = base; self.name = name; self.model = model; self.isTV = isTV }
+    public var wifiMAC: String?
+    public var ethernetMAC: String?
+    public init(base: URL, name: String, model: String, isTV: Bool, wifiMAC: String? = nil, ethernetMAC: String? = nil) {
+        self.base = base; self.name = name; self.model = model; self.isTV = isTV
+        self.wifiMAC = wifiMAC; self.ethernetMAC = ethernetMAC
+    }
 }
 
 @MainActor
@@ -65,6 +70,7 @@ public final class RemoteModel: ObservableObject {
         for s in Set(saved + [last].compactMap { $0 }) {
             if let u = URL(string: s) { remember(u, save: false) }
         }
+        applyCachedMACs()
         if let last { selectedID = last }
         discover()
         installKeyMonitor()
@@ -78,16 +84,30 @@ public final class RemoteModel: ObservableObject {
         status = nil
         Task {
             let found = await Task.detached(priority: .userInitiated) { SSDP.search(timeout: 3) }.value
+            let hadDevices = !devices.isEmpty
             for u in found { remember(u, save: false) }
+            // A sleeping TV doesn't answer SSDP. The cache from the last time it was awake is enough to WoL + PowerOn.
+            if found.isEmpty { restoreCachedDevices() }
             searching = false
-            if devices.isEmpty { status = "No Roku TVs found. Make sure the Mac and the TV are on the same network, or add the TV by its IP address." }
+            if devices.isEmpty {
+                status = "No Roku TVs found. Make sure the Mac and the TV are on the same network, or add the TV by its IP address."
+            } else if found.isEmpty && !hadDevices {
+                status = "Showing the last TV this Mac saw. Press Power to wake it."
+            }
         }
     }
 
     /// Adds a device by base URL and fills in its name. `save` keeps hand-added TVs across launches.
     func remember(_ base: URL, save: Bool) {
         if !devices.contains(where: { $0.id == base.absoluteString }) {
-            devices.append(RokuDevice(base: base, name: base.host ?? "Roku", model: "", isTV: false))
+            var device = RokuDevice(base: base, name: base.host ?? "Roku", model: "", isTV: false)
+            if let c = DeviceCache.find(base.absoluteString) {
+                device.wifiMAC = c.wifiMAC
+                device.ethernetMAC = c.ethernetMAC
+                if !c.name.isEmpty { device.name = c.name }
+                device.isTV = c.isTV
+            }
+            devices.append(device)
         }
         if save {
             var s = UserDefaults.standard.stringArray(forKey: Self.savedKey) ?? []
@@ -98,10 +118,47 @@ public final class RemoteModel: ObservableObject {
         Task {
             guard let info = try? await RokuClient(base: base).deviceInfo(),
                   let i = devices.firstIndex(where: { $0.id == base.absoluteString }) else { return }
-            devices[i].name = info.name
-            devices[i].model = info.model
-            devices[i].isTV = info.isTV
+            apply(info, at: i, base: base)
         }
+    }
+
+    /// Copies a successful device-info onto the row and remembers IP + MACs for the next time the TV is asleep.
+    private func apply(_ info: DeviceInfo, at i: Int, base: URL) {
+        devices[i].name = info.name
+        devices[i].model = info.model
+        devices[i].isTV = info.isTV
+        if let w = info.wifiMAC { devices[i].wifiMAC = w }
+        if let e = info.ethernetMAC { devices[i].ethernetMAC = e }
+        guard let host = base.host else { return }
+        DeviceCache.upsert(CachedDevice(base: base.absoluteString, host: host, wifiMAC: devices[i].wifiMAC, ethernetMAC: devices[i].ethernetMAC, name: info.name, isTV: info.isTV))
+    }
+
+    private func applyCachedMACs() {
+        for c in DeviceCache.load() {
+            guard let i = devices.firstIndex(where: { $0.id == c.base }) else { continue }
+            if devices[i].wifiMAC == nil { devices[i].wifiMAC = c.wifiMAC }
+            if devices[i].ethernetMAC == nil { devices[i].ethernetMAC = c.ethernetMAC }
+            if devices[i].model.isEmpty && !c.name.isEmpty { devices[i].name = c.name }
+            if c.isTV { devices[i].isTV = true }
+        }
+    }
+
+    /// Puts cached TVs back in the list when discovery heard nothing. Does not hit the network (the TV is likely asleep).
+    private func restoreCachedDevices() {
+        for c in DeviceCache.load() {
+            guard let u = URL(string: c.base) else { continue }
+            if !devices.contains(where: { $0.id == c.base }) {
+                devices.append(RokuDevice(base: u, name: c.name.isEmpty ? c.host : c.name, model: "", isTV: c.isTV, wifiMAC: c.wifiMAC, ethernetMAC: c.ethernetMAC))
+            }
+        }
+        applyCachedMACs()
+        if selectedID == nil { selectedID = DeviceCache.load().last?.base ?? devices.first?.id }
+    }
+
+    private func macs(for d: RokuDevice) -> [String] {
+        let own = WakeOnLAN.uniqueMACs([d.wifiMAC, d.ethernetMAC].compactMap { $0 })
+        if !own.isEmpty { return own }
+        return DeviceCache.find(d.id)?.macs ?? []
     }
 
     /// Returns an error message, or nil when the address was added.
@@ -125,6 +182,7 @@ public final class RemoteModel: ObservableObject {
         var s = UserDefaults.standard.stringArray(forKey: Self.savedKey) ?? []
         s.removeAll { $0 == d.id }
         UserDefaults.standard.set(s, forKey: Self.savedKey)
+        DeviceCache.remove(base: d.id)
         if selectedID == d.id { selectedID = devices.first?.id }
     }
 
@@ -141,7 +199,7 @@ public final class RemoteModel: ObservableObject {
 
     // MARK: - Sending (one at a time, in order: a Roku drops characters sent in parallel)
 
-    private func enqueue(_ op: @escaping @Sendable (RokuClient) async throws -> Void) {
+    private func enqueue(_ op: @escaping @Sendable (RokuClient) async throws -> Void, refresh: Bool = false) {
         guard let c = client else {
             status = "Pick a TV first."
             return
@@ -154,6 +212,7 @@ public final class RemoteModel: ObservableObject {
                 forbidden = false
                 localNetworkDenied = false
                 status = nil
+                if refresh { await refreshSelected() }
             } catch let e as RokuError {
                 switch e {
                 case .forbidden:
@@ -189,6 +248,45 @@ public final class RemoteModel: ObservableObject {
     }
 
     func press(_ key: ECPKey) { enqueue { try await $0.press(key) } }
+
+    /// The device to drive. Discovery often misses a sleeping TV; the cache from the last time it was awake still has its IP and MACs.
+    private func targetDevice() -> RokuDevice? {
+        if selected == nil { restoreCachedDevices() }
+        return selected
+    }
+
+    /// Power. Wakes a sleeping TV (WoL to both MACs, then PowerOn retried for ~10 s). Turns it off when ECP says the screen is already on.
+    func power() {
+        guard let d = targetDevice() else {
+            status = "Pick a TV first."
+            return
+        }
+        let macs = macs(for: d)
+        status = "Reaching \(d.name)…"
+        enqueue({ try await $0.togglePower(macs: macs) }, refresh: true)
+    }
+
+    /// Always the wake sequence, including when the screen is already on (Power on in the Input menu).
+    func wake() {
+        guard let d = targetDevice() else {
+            status = "Pick a TV first."
+            return
+        }
+        let macs = macs(for: d)
+        status = "Waking \(d.name)…"
+        enqueue({ try await $0.retryPowerOn(macs: macs) }, refresh: true)
+    }
+
+    /// After a wake, names and channels come from a TV that wasn't answering a moment ago.
+    private func refreshSelected() async {
+        guard let base = selected?.base else { return }
+        if let info = try? await RokuClient(base: base).deviceInfo(),
+           let i = devices.firstIndex(where: { $0.id == base.absoluteString }) {
+            apply(info, at: i, base: base)
+        }
+        loadApps()
+    }
+
     func type(_ ch: Character) { enqueue { try await $0.type(ch) } }
     func type(_ text: String) { enqueue { try await $0.type(text) } }
     func launch(_ app: RokuApp) { enqueue { try await $0.launch(app.id) } }
