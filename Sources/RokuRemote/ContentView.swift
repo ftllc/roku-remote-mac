@@ -1,0 +1,147 @@
+import SwiftUI
+import RokuKit
+
+struct ContentView: View {
+    @EnvironmentObject var model: RemoteModel
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                DeviceBar()
+                if model.forbidden { ForbiddenHint() }
+                if let s = model.status { StatusLine(text: s) }
+                if model.devices.isEmpty {
+                    EmptyState()
+                } else {
+                    RemotePad()
+                    TypeModeBar()
+                    if !model.apps.isEmpty { ChannelGrid() }
+                    ShortcutHints()
+                }
+            }
+            .padding(20)
+        }
+        .sheet(isPresented: $model.showAddByIP) { AddByIPSheet().environmentObject(model) }
+    }
+}
+
+// MARK: - Device picker
+
+struct DeviceBar: View {
+    @EnvironmentObject var model: RemoteModel
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "tv").foregroundStyle(.secondary).accessibilityHidden(true)
+            if model.devices.isEmpty {
+                Text(model.searching ? "Looking for TVs…" : "No TV selected").foregroundStyle(.secondary)
+            } else {
+                Picker("TV", selection: $model.selectedID) {
+                    ForEach(model.devices) { d in
+                        Text(d.model.isEmpty ? d.name : "\(d.name) · \(d.model)").tag(Optional(d.id))
+                    }
+                }
+                .labelsHidden()
+                .accessibilityLabel("TV")
+            }
+            Spacer(minLength: 4)
+            if model.searching { ProgressView().controlSize(.small).accessibilityLabel("Searching") }
+            Button { model.discover() } label: { Image(systemName: "arrow.clockwise") }
+                .help("Find TVs (⌘R)")
+                .accessibilityLabel("Find TVs")
+                .disabled(model.searching)
+            Button { model.showAddByIP = true } label: { Image(systemName: "plus") }
+                .help("Add a TV by IP address")
+                .accessibilityLabel("Add a TV by IP address")
+            if let d = model.selected {
+                Menu {
+                    Button("Forget \(d.name)", role: .destructive) { model.forget(d) }
+                } label: { Image(systemName: "ellipsis.circle") }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .accessibilityLabel("More")
+            }
+        }
+    }
+}
+
+struct ForbiddenHint: View {
+    var body: some View {
+        Label {
+            Text("This TV is blocking remote control. On the TV, open Settings > System > Advanced system settings > Control by mobile apps, and set Network access to Default or Permissive.")
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        }
+        .font(.callout)
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+struct StatusLine: View {
+    let text: String
+    var body: some View {
+        Text(text)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+struct EmptyState: View {
+    @EnvironmentObject var model: RemoteModel
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "dot.radiowaves.left.and.right")
+                .font(.system(size: 40))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text(model.searching ? "Looking for Roku TVs on your network…" : "No Roku TVs found yet")
+                .font(.headline)
+            Text("The Mac and the TV need to be on the same Wi-Fi or network. You can also add a TV by its IP address: on the TV, it's under Settings > Network > About.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Search Again") { model.discover() }.disabled(model.searching)
+                Button("Add by IP Address…") { model.showAddByIP = true }.buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(.vertical, 40)
+    }
+}
+
+struct AddByIPSheet: View {
+    @EnvironmentObject var model: RemoteModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Add a TV by IP address").font(.headline)
+            Text("On the TV: Settings > Network > About shows the IP address.")
+                .font(.callout).foregroundStyle(.secondary)
+            TextField("192.168.1.20", text: $text)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityLabel("IP address")
+                .onSubmit(add)
+            if let error { Text(error).font(.callout).foregroundStyle(.red) }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Add", action: add).keyboardShortcut(.defaultAction).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 360)
+    }
+
+    private func add() {
+        if let e = model.addByIP(text) { error = e } else { dismiss() }
+    }
+}
