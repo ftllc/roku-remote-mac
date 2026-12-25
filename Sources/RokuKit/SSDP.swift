@@ -22,7 +22,8 @@ public enum SSDP {
         let st = headers["st"]?.lowercased() ?? ""
         let server = headers["server"]?.lowercased() ?? ""
         guard st == "roku:ecp" || server.contains("roku") else { return nil }
-        guard let loc = headers["location"], var c = URLComponents(string: loc), c.host != nil else { return nil }
+        // IPv4 only: a link-local IPv6 LOCATION can't be used as the Host header the TV expects
+        guard let loc = headers["location"], var c = URLComponents(string: loc), let h = c.host, ECP.isIPv4(h) else { return nil }
         c.path = "/"
         c.query = nil
         guard let url = c.url else { return nil }

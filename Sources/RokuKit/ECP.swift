@@ -86,6 +86,12 @@ public enum ECP {
     public static func deviceInfoURL(base: URL) -> URL { URL(string: "query/device-info", relativeTo: base)!.absoluteURL }
     public static func appsURL(base: URL) -> URL { URL(string: "query/apps", relativeTo: base)!.absoluteURL }
 
+    /// True when `host` is an IPv4 literal (Roku answers 403 to a Host header that isn't an IP: DNS-rebinding protection).
+    public static func isIPv4(_ host: String) -> Bool {
+        let p = host.split(separator: ".", omittingEmptySubsequences: false)
+        return p.count == 4 && p.allSatisfy { UInt8($0) != nil && !$0.isEmpty }
+    }
+
     /// Accepts "192.168.1.20", "192.168.1.20:8060" or "http://192.168.1.20:8060/". Returns nil for anything else.
     public static func parseManualAddress(_ raw: String) -> URL? {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)

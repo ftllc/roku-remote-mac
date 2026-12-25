@@ -29,6 +29,7 @@ public struct RemoteScreen: View {
                 if !model.apps.isEmpty { ChannelGrid() }
                 ShortcutHints()
             }
+            DiagnosticsLine()
         }
     }
 }
@@ -85,6 +86,33 @@ struct ForbiddenHint: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+struct DiagnosticsLine: View {
+    @EnvironmentObject var model: RemoteModel
+    var body: some View {
+        if let x = model.lastExchange {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Last request").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Copy diagnostics") { model.copyDiagnostics() }
+                        .buttonStyle(.link)
+                        .font(.caption)
+                        .help("Copies the app and macOS versions, the TV, and the last 40 requests with the TV's real answers")
+                }
+                Text(x)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(model.lastFailed ? Color.red : Color.secondary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("Last request: \(x)")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
+        }
     }
 }
 

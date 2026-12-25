@@ -17,7 +17,7 @@
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSHumanReadableCopyright</key><string>© 2026 FT LLC. MIT License.</string>
 	<key>NSLocalNetworkUsageDescription</key><string>Roku Remote looks for Roku TVs on your network and sends them remote-control commands.</string>
-	<key>NSBonjourServices</key><array><string>_roku-ecp._tcp</string></array>
+	<key>NSBonjourServices</key><array><string>_roku._tcp</string><string>_roku-ecp._tcp</string></array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key><true/>

@@ -30,6 +30,11 @@ public final class RemoteModel: ObservableObject {
     @Published public var typeMode = false
     @Published public var apps: [RokuApp] = []
     @Published public var showAddByIP = false
+    /// The last request and its real result ("POST …/keypress/Home → HTTP/1.1 403 Forbidden · body"), for the diagnostics line.
+    @Published public var lastExchange: String?
+    @Published public var lastFailed = false
+    @Published public var localNetworkDenied = false
+    private var history: [String] = []
 
     private static let lastKey = "lastDevice"
     private static let savedKey = "savedDevices"
@@ -45,6 +50,16 @@ public final class RemoteModel: ObservableObject {
     public func start() {
         guard !started else { return }
         started = true
+        RokuClient.observers.add { [weak self] x in
+            let stamp = Date().formatted(date: .omitted, time: .standard)
+            Task { @MainActor in
+                guard let self else { return }
+                self.lastExchange = "\(x.request) → \(x.result)"
+                self.lastFailed = !x.ok
+                self.history.append("\(stamp)  \(x.request) → \(x.result)")
+                if self.history.count > 40 { self.history.removeFirst(self.history.count - 40) }
+            }
+        }
         let saved = UserDefaults.standard.stringArray(forKey: Self.savedKey) ?? []
         let last = UserDefaults.standard.string(forKey: Self.lastKey)
         for s in Set(saved + [last].compactMap { $0 }) {
@@ -91,7 +106,15 @@ public final class RemoteModel: ObservableObject {
 
     /// Returns an error message, or nil when the address was added.
     func addByIP(_ raw: String) -> String? {
-        guard let u = ECP.parseManualAddress(raw) else { return "That doesn't look like an IP address, like 192.168.1.20." }
+        guard var u = ECP.parseManualAddress(raw) else { return "That doesn't look like an IP address, like 192.168.1.20." }
+        // Roku rejects a Host header that isn't an IP (DNS-rebinding protection): turn a name into its IPv4 address now
+        if let h = u.host, !ECP.isIPv4(h) {
+            guard let ip = Resolve.ipv4(h), var c = URLComponents(url: u, resolvingAgainstBaseURL: false) else {
+                return "Couldn't find \(h) on the network. Use the TV's IP address (Settings > Network > About)."
+            }
+            c.host = ip
+            u = c.url ?? u
+        }
         remember(u, save: true)
         selectedID = u.absoluteString
         return nil
@@ -129,13 +152,40 @@ public final class RemoteModel: ObservableObject {
             do {
                 try await op(c)
                 forbidden = false
+                localNetworkDenied = false
                 status = nil
-            } catch RokuError.forbidden {
-                forbidden = true
+            } catch let e as RokuError {
+                switch e {
+                case .forbidden:
+                    forbidden = true   // only a real HTTP 403 shows the "Control by mobile apps" hint
+                    status = nil
+                case .http(let code, _):
+                    forbidden = false
+                    status = "The TV answered HTTP \(code). Details below; use Copy diagnostics to send them to us."
+                case .network:
+                    forbidden = false
+                    localNetworkDenied = e.looksLikeLocalNetworkDenied
+                    status = localNetworkDenied
+                        ? "macOS is blocking local network access for Roku Remote. Turn it on in System Settings > Privacy & Security > Local Network."
+                        : "Couldn't reach \(selected?.name ?? "the TV"). Is it on and on this network?"
+                }
             } catch {
-                status = "Couldn't reach \(selected?.name ?? "the TV"). Is it on and on this network?"
+                status = "Couldn't reach \(selected?.name ?? "the TV")."
             }
         }
+    }
+
+    /// Everything we'd want in a bug report: versions, the TV, and the last 40 requests with their real results.
+    public func diagnosticsText() -> String {
+        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        let os = ProcessInfo.processInfo.operatingSystemVersionString
+        let tv = selected.map { "\($0.name) · \($0.model) · \($0.base.absoluteString) · isTV=\($0.isTV)" } ?? "none"
+        return (["Roku Remote \(v) on macOS \(os)", "TV: \(tv)", "Devices: \(devices.map { $0.base.absoluteString }.joined(separator: ", "))", "Requests (newest last):"] + history).joined(separator: "\n")
+    }
+
+    public func copyDiagnostics() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(diagnosticsText(), forType: .string)
     }
 
     func press(_ key: ECPKey) { enqueue { try await $0.press(key) } }

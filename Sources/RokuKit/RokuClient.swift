@@ -1,53 +1,106 @@
 import Foundation
-#if canImport(FoundationNetworking)
-import FoundationNetworking
+#if canImport(Network)
+import Network
 #endif
 
 public enum RokuError: Error, Equatable, Sendable {
-    /// HTTP 403: the TV's "Control by mobile apps" setting blocks network control.
-    case forbidden
-    case http(Int)
-    case unreachable(String)
+    /// HTTP 403 from the TV. Only this one means "Control by mobile apps" may be blocking us.
+    case forbidden(body: String)
+    case http(status: Int, body: String)
+    /// A network-level failure with its real code (POSIX, DNS, TLS, timeout…), for the diagnostics line.
+    case network(code: String, message: String)
+
+    /// macOS Local Network privacy denies the app: connections fail with "no route to host" (EHOSTUNREACH / ENETUNREACH).
+    public var looksLikeLocalNetworkDenied: Bool {
+        if case .network(let code, _) = self { return ["EHOSTUNREACH", "ENETUNREACH", "posix-65", "posix-51"].contains(code) }
+        return false
+    }
+
+    public var diagnostic: String {
+        switch self {
+        case .forbidden(let b): "HTTP 403 Forbidden\(b.isEmpty ? "" : ": " + b)"
+        case .http(let s, let b): "HTTP \(s)\(b.isEmpty ? "" : ": " + b)"
+        case .network(let c, let m): "\(c): \(m)"
+        }
+    }
+
+    #if canImport(Network)
+    static func from(_ e: Error, host: String) -> RokuError {
+        if let nw = e as? NWError {
+            switch nw {
+            case .posix(let p):
+                let name: String = {
+                    switch p {
+                    case .EHOSTUNREACH: return "EHOSTUNREACH"
+                    case .ENETUNREACH: return "ENETUNREACH"
+                    case .ECONNREFUSED: return "ECONNREFUSED"
+                    case .ETIMEDOUT: return "ETIMEDOUT"
+                    case .ECONNRESET: return "ECONNRESET"
+                    default: return "posix-\(p.rawValue)"
+                    }
+                }()
+                return .network(code: name, message: "\(p) talking to \(host)")
+            case .dns(let d): return .network(code: "dns-\(d)", message: "Couldn't look up \(host)")
+            default: return .network(code: "nw", message: "\(nw.localizedDescription) (\(host))")
+            }
+        }
+        return .network(code: "error", message: e.localizedDescription)
+    }
+    #endif
 }
 
 /// Talks ECP to one Roku. Every call has a short timeout so the UI never hangs on a sleeping TV.
 public struct RokuClient: Sendable {
     public let base: URL
-    let session: URLSession
 
-    public init(base: URL, session: URLSession = .shared) {
-        self.base = base
-        self.session = session
+    public init(base: URL) { self.base = base }
+
+    /// One exchange: what we sent and what came back, for the diagnostics line.
+    public struct Exchange: Sendable {
+        public var request: String
+        public var result: String
+        public var ok: Bool
     }
 
-    func request(_ url: URL, method: String) -> URLRequest {
-        var r = URLRequest(url: url, timeoutInterval: 4)
-        r.httpMethod = method
-        if method == "POST" { r.httpBody = Data() }
-        return r
+    /// Called after every request (on any thread) with the exchange, so the app can show the real result.
+    public static let observers = ObserverList()
+
+    public final class ObserverList: @unchecked Sendable {
+        private let lock = NSLock()
+        private var fns: [@Sendable (Exchange) -> Void] = []
+        public func add(_ f: @escaping @Sendable (Exchange) -> Void) { lock.lock(); fns.append(f); lock.unlock() }
+        func emit(_ x: Exchange) { lock.lock(); let f = fns; lock.unlock(); f.forEach { $0(x) } }
     }
 
     @discardableResult
-    func run(_ r: URLRequest) async throws -> Data {
+    func run(_ method: String, _ url: URL) async throws -> Data {
+        let line = "\(method) \(url.absoluteString)"
         do {
-            let (data, resp) = try await session.data(for: r)
-            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-            if code == 403 { throw RokuError.forbidden }
-            guard (200..<300).contains(code) else { throw RokuError.http(code) }
-            return data
+            let r = try await ECPHTTP.send(method: method, url: url)
+            let body = String(data: r.body.prefix(300), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if r.status == 403 { Self.observers.emit(Exchange(request: line, result: r.statusLine + (body.isEmpty ? "" : " · " + body), ok: false)); throw RokuError.forbidden(body: body) }
+            guard (200..<300).contains(r.status) else {
+                Self.observers.emit(Exchange(request: line, result: r.statusLine + (body.isEmpty ? "" : " · " + body), ok: false))
+                throw RokuError.http(status: r.status, body: body)
+            }
+            Self.observers.emit(Exchange(request: line, result: r.statusLine, ok: true))
+            return r.body
         } catch let e as RokuError {
+            if case .network = e { Self.observers.emit(Exchange(request: line, result: e.diagnostic, ok: false)) }
             throw e
         } catch {
-            throw RokuError.unreachable(error.localizedDescription)
+            let e = RokuError.network(code: "error", message: error.localizedDescription)
+            Self.observers.emit(Exchange(request: line, result: e.diagnostic, ok: false))
+            throw e
         }
     }
 
     public func press(_ key: ECPKey) async throws {
-        try await run(request(ECP.keypressURL(base: base, key: key), method: "POST"))
+        try await run("POST", ECP.keypressURL(base: base, key: key))
     }
 
     public func type(_ ch: Character) async throws {
-        try await run(request(ECP.literalURL(base: base, character: ch), method: "POST"))
+        try await run("POST", ECP.literalURL(base: base, character: ch))
     }
 
     /// Types a string one character at a time, in order (Roku drops characters sent in parallel).
@@ -59,17 +112,17 @@ public struct RokuClient: Sendable {
     }
 
     public func launch(_ appID: String) async throws {
-        try await run(request(ECP.launchURL(base: base, appID: appID), method: "POST"))
+        try await run("POST", ECP.launchURL(base: base, appID: appID))
     }
 
     public func deviceInfo() async throws -> DeviceInfo {
-        let d = try await run(request(ECP.deviceInfoURL(base: base), method: "GET"))
-        guard let info = DeviceInfo.parse(d) else { throw RokuError.http(0) }
+        let d = try await run("GET", ECP.deviceInfoURL(base: base))
+        guard let info = DeviceInfo.parse(d) else { throw RokuError.http(status: 200, body: "device-info wasn't readable XML") }
         return info
     }
 
     public func apps() async throws -> [RokuApp] {
-        RokuApp.parseList(try await run(request(ECP.appsURL(base: base), method: "GET")))
+        RokuApp.parseList(try await run("GET", ECP.appsURL(base: base)))
     }
 
     public func iconURL(_ appID: String) -> URL { ECP.iconURL(base: base, appID: appID) }

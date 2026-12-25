@@ -32,6 +32,22 @@ final class MockECPTests: XCTestCase {
                              "POST /keypress/Lit_b", "POST /keypress/Lit_%26", "POST /launch/12", "GET /query/device-info", "GET /query/apps"])
     }
 
+    /// The strict mock rejects anything a picky Roku would (no Content-Length, a body, Origin/Referer, a non-IP Host,
+    /// ). Every keypress above passed, so here we check the headers it actually received.
+    func testKeypressHeadersAreCurlShaped() async throws {
+        let b = try base()
+        _ = try await URLSession.shared.data(from: URL(string: "__reset", relativeTo: b)!)
+        try await RokuClient(base: b).press(.select)
+        let (d, _) = try await URLSession.shared.data(from: URL(string: "__headers", relativeTo: b)!)
+        let list = try JSONSerialization.jsonObject(with: d) as! [[String: Any]]
+        let h = list.last!["headers"] as! [String: String]
+        XCTAssertEqual(list.last!["path"] as? String, "/keypress/Select")
+        XCTAssertEqual(h["content-length"], "0")
+        XCTAssertEqual(h["host"], "\(b.host!):\(b.port!)")
+        XCTAssertEqual(h["content-type"], "application/x-www-form-urlencoded"); XCTAssertNil(h["origin"]); XCTAssertNil(h["referer"]); XCTAssertNil(h["transfer-encoding"])
+        XCTAssertEqual(Set(h.keys), ["host", "user-agent", "accept", "content-length", "content-type", "connection"])
+    }
+
     func testForbiddenIsReported() async throws {
         let b = try base()
         let c = RokuClient(base: URL(string: "forbidden/", relativeTo: b)!.absoluteURL)
@@ -39,7 +55,7 @@ final class MockECPTests: XCTestCase {
             try await c.press(.home)
             XCTFail("expected forbidden")
         } catch let e as RokuError {
-            XCTAssertEqual(e, .forbidden)
+            XCTAssertEqual(e, .forbidden(body: "ECP access denied"))
         }
     }
 }
