@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.2] · 2026-12-25 · *First Steps* 🧭
+> The one TV setting it needs, said up front.
+
+- First-run card: turn on Control by mobile apps (Home → Settings → System → Advanced system settings → Control by mobile apps → Network access → Default, or Permissive), with "Done, it's on"
+- The same path in the empty state and in the 403 hint
+
 ## [0.1.1] · 2026-12-25 · *Plain Talk* 🔧
 > Keypresses now go out exactly like curl's, and the app shows the TV's real answer.
 

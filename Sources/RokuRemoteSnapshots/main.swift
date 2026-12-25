@@ -42,6 +42,7 @@ func model(devices: Bool = true, forbidden: Bool = false, typing: Bool = false, 
     return m
 }
 
+UserDefaults.standard.set(false, forKey: "setupCardDone")
 let dir = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? "snapshots")
 try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 

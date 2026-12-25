@@ -14,11 +14,13 @@ public struct ContentView: View {
 /// The whole remote, without the scroll view (the snapshot tool renders this directly).
 public struct RemoteScreen: View {
     @EnvironmentObject var model: RemoteModel
+    @AppStorage("setupCardDone") private var setupDone = false
     public init() {}
 
     public var body: some View {
         VStack(spacing: 18) {
             DeviceBar()
+            if !setupDone { SetupCard(done: $setupDone) }
             if model.forbidden { ForbiddenHint() }
             if let s = model.status { StatusLine(text: s) }
             if model.devices.isEmpty {
@@ -74,10 +76,38 @@ struct DeviceBar: View {
     }
 }
 
+/// First run: the one TV setting Roku Remote needs (operator 12/25: it's required, not optional).
+struct SetupCard: View {
+    @Binding var done: Bool
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("One setting on your Roku first", systemImage: "gearshape.2").font(.headline)
+            Text("Roku only takes commands from apps like this one when **Control by mobile apps** is on. On the TV, using its own remote:")
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("1. Press **Home**, then open **Settings**")
+                Text("2. **System** → **Advanced system settings**")
+                Text("3. **Control by mobile apps** → **Network access**")
+                Text("4. Choose **Default** (or **Permissive** if Default doesn't work)")
+            }
+            .font(.callout)
+            Text("Without it, the TV is found but ignores the buttons.").font(.callout).foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button("Done, it's on") { done = true }.buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.accentColor.opacity(0.10)))
+        .accessibilityElement(children: .contain)
+    }
+}
+
 struct ForbiddenHint: View {
     var body: some View {
         Label {
-            Text("This TV is blocking remote control. On the TV, open Settings > System > Advanced system settings > Control by mobile apps, and set Network access to Default or Permissive.")
+            Text("The TV refused the command (HTTP 403). Turn on **Control by mobile apps**: on the TV, Home → Settings → System → Advanced system settings → Control by mobile apps → Network access → Default (or Permissive).")
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
@@ -137,7 +167,7 @@ struct EmptyState: View {
                 .accessibilityHidden(true)
             Text(model.searching ? "Looking for Roku TVs on your network…" : "No Roku TVs found yet")
                 .font(.headline)
-            Text("The Mac and the TV need to be on the same Wi-Fi or network. You can also add a TV by its IP address: on the TV, it's under Settings > Network > About.")
+            Text("The Mac and the TV need to be on the same Wi-Fi or network, and the TV needs **Control by mobile apps** on (Settings → System → Advanced system settings → Control by mobile apps → Network access → Default). You can also add a TV by its IP address: Settings → Network → About.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
