@@ -112,22 +112,31 @@ struct TypeModeBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Toggle(isOn: $model.typeMode) {
-                Label("Type on the TV (⌘K)", systemImage: "keyboard")
+            Button { model.typeMode.toggle() } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: model.typeMode ? "keyboard.fill" : "keyboard")
+                    Text(model.typeMode ? "Typing on the TV" : "Type on the TV").fontWeight(.semibold)
+                    Spacer()
+                    Text("⌘K").font(.callout.monospaced()).opacity(0.7)
+                }
+                .padding(.horizontal, 14)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(model.typeMode ? Color.white : Color.primary)
+                .background(RoundedRectangle(cornerRadius: 10).fill(model.typeMode ? Color.accentColor : Color.primary.opacity(0.07)))
+                .contentShape(Rectangle())
             }
-            .toggleStyle(.button)
-            .controlSize(.large)
+            .buttonStyle(.plain)
+            .accessibilityLabel("Type on the TV")
+            .accessibilityValue(model.typeMode ? "On" : "Off")
             .accessibilityHint("When on, everything you type goes to the TV")
             Text(model.typeMode
-                 ? "Typing goes straight to the TV. Delete erases, Return enters, ⌘V pastes, Esc stops typing."
+                 ? "Everything you type goes to the TV. Delete erases, Return enters, ⌘V pastes, Esc stops."
                  : "Open a search or sign-in box on the TV, then turn this on and type.")
                 .font(.callout)
-                .foregroundStyle(model.typeMode ? Color.accentColor : .secondary)
+                .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 12).fill(model.typeMode ? Color.accentColor.opacity(0.10) : Color.primary.opacity(0.04)))
     }
 }
 
@@ -162,13 +171,24 @@ struct ChannelGrid: View {
 }
 
 struct ShortcutHints: View {
+    private let rows: [(String, String)] = [
+        ("← ↑ → ↓", "Move"), ("Return", "OK"), ("Esc or Delete", "Back"), ("Space", "Play / pause"),
+        ("H", "Home"), ("I", "Options"), ("S", "Search"), ("R", "Instant replay"),
+        (", or .", "Rewind / fast-forward"), ("+  −  M", "Volume up / down / mute"),
+        ("⌘K", "Type on the TV"), ("⌘V", "Paste text to the TV"), ("⌘R", "Find TVs"),
+    ]
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Keyboard").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            Text("Arrows move · Return selects · Esc or Delete goes back · Space plays or pauses · H Home · I Options · S Search · R Replay · , and . rewind/forward · + − M volume · ⌘K types on the TV · ⌘V pastes text to the TV")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Keyboard shortcuts").font(.headline)
+            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
+                ForEach(rows, id: \.0) { key, action in
+                    GridRow {
+                        Text(key).font(.callout.weight(.semibold)).foregroundStyle(.primary)
+                        Text(action).font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
